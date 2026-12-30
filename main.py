@@ -12,70 +12,6 @@ import time
 import asyncio
 
 
-def screenshot_filename(url):
-    """Return the screenshot file name from Steam's strUrl, or "" if unusable."""
-    if not isinstance(url, str) or not url:
-        return ""
-    cleaned = url.split("?", 1)[0].split("#", 1)[0].replace("\\", "/").rstrip("/")
-    name = cleaned.split("/")[-1]
-    if not name or name in (".", ".."):
-        return ""
-    return name
-
-
-def userdata_roots(home):
-    roots = []
-    for relative in (".local/share/Steam/userdata", ".steam/steam/userdata"):
-        path = Path(home) / relative
-        if path not in roots:
-            roots.append(path)
-    return roots
-
-
-def find_screenshot_files(home, app_id, filename):
-    """Find a Steam screenshot on disk.
-
-    Current Steam strUrl values look like
-    screenshots/<appid>/screenshots/<name>.jpg. The on-disk file is still
-    userdata/<id>/760/remote/<appid>/screenshots/<name>.jpg.
-    """
-    if not filename:
-        return []
-    patterns = []
-    try:
-        app_id = int(app_id)
-    except (TypeError, ValueError):
-        app_id = 0
-    if app_id:
-        patterns.append(f"**/760/remote/{app_id}/screenshots/{filename}")
-    patterns.append(f"**/760/remote/*/screenshots/{filename}")
-
-    found = []
-    seen = set()
-    for root in userdata_roots(home):
-        if not root.is_dir():
-            continue
-        for pattern in patterns:
-            for match in root.glob(pattern):
-                resolved = match.resolve()
-                if match.is_file() and resolved not in seen:
-                    seen.add(resolved)
-                    found.append(match)
-            if found:
-                return found
-    return found
-
-
-def link_screenshot(src, dest):
-    dest = Path(dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        os.link(src, dest)
-    except FileExistsError:
-        if not dest.exists():
-            raise
-
-
 class Plugin:
     # A normal method. It can be called from JavaScript using call_plugin_function("method_1", argument1, argument2)
     _id_map = {}
@@ -140,28 +76,21 @@ class Plugin:
     async def copy_screenshot(self, app_id=0, url=""):
         try:
             decky_plugin.logger.info(f"Copy screenshot: {app_id}, {url}")
-            fname = screenshot_filename(url)
-            if not fname:
-                decky_plugin.logger.info("Copy screenshot: missing file name")
-                return False
-            files = []
-            # "written" can arrive slightly before the JPEG is visible on disk.
-            for attempt in range(6):
-                files = find_screenshot_files(Path.home(), app_id, fname)
-                if files:
-                    break
-                if attempt < 5:
-                    await asyncio.sleep(0.2)
+            path = Path.home() / ".local/share/Steam/userdata"
+            fname = url.split("/")[-1]
+            glob_pattern = f"**/760/remote/{app_id}/screenshots/{fname}"
+            decky_plugin.logger.info(glob_pattern)
+            files = list(path.glob(glob_pattern))
             decky_plugin.logger.info(str(files))
             did = False
             for f in files:
-                dest = Plugin.make_path(self, app_id, fname)
-                link_screenshot(f, dest)
+                path = Plugin.make_path(self, app_id, fname)
+                os.link(f, path)
                 most_recent_path = self._dump_folder / "most_recent.jpg"
                 if most_recent_path.exists():
                     most_recent_path.unlink()
-                link_screenshot(f, most_recent_path)
-                decky_plugin.logger.info(f"Copied {f} to {dest}")
+                os.link(f, most_recent_path)
+                decky_plugin.logger.info(f"Copied {f} to {path}")
                 did = True
             return did
         except Exception:
