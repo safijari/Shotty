@@ -76,8 +76,10 @@ class Plugin:
     async def copy_screenshot(self, app_id=0, url=""):
         try:
             decky_plugin.logger.info(f"Copy screenshot: {app_id}, {url}")
+            if not url:
+                return False
             path = Path.home() / ".local/share/Steam/userdata"
-            fname = url.split("/")[-1]
+            fname = str(url).split("/")[-1]
             glob_pattern = f"**/760/remote/{app_id}/screenshots/{fname}"
             decky_plugin.logger.info(glob_pattern)
             files = list(path.glob(glob_pattern))
@@ -85,11 +87,11 @@ class Plugin:
             did = False
             for f in files:
                 path = Plugin.make_path(self, app_id, fname)
-                os.link(f, path)
+                Plugin.link_screenshot(f, path)
                 most_recent_path = self._dump_folder / "most_recent.jpg"
                 if most_recent_path.exists():
                     most_recent_path.unlink()
-                os.link(f, most_recent_path)
+                Plugin.link_screenshot(f, most_recent_path)
                 decky_plugin.logger.info(f"Copied {f} to {path}")
                 did = True
             return did
@@ -140,6 +142,14 @@ class Plugin:
         final_path = self._dump_folder / app_name.replace(":", " ") / fname
         final_path.parent.mkdir(parents=True, exist_ok=True)
         return final_path
+
+    def link_screenshot(src, dest):
+        dest = Path(dest)
+        try:
+            os.link(src, dest)
+        except FileExistsError:
+            if not dest.exists():
+                raise
 
     async def _main(self):
         try:
