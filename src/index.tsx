@@ -53,8 +53,17 @@ export default definePlugin((serverApi: ServerAPI) => {
   serverApi.callPluginMethod("set_id_map_fronend", {allapps: store.allApps.map((i: any) => [i.appid, i.display_name])});
   let screenshot_register = window.SteamClient.GameSessions.RegisterForScreenshotNotification(async (data: any) => {
     console.log(data);
-    let res = await serverApi.callPluginMethod("copy_screenshot", { app_id: data.unAppID, url: data.details.strUrl});
-    if (!res.result) {
+    // Steam emits "started" before details exist, then "written", and "deleted".
+    // Older clients omitted strOperation and only notified after the file was written.
+    if (data?.strOperation && data.strOperation !== "written") {
+      return;
+    }
+    const url = data?.details?.strUrl;
+    if (!url) {
+      return;
+    }
+    let res = await serverApi.callPluginMethod("copy_screenshot", { app_id: data.unAppID, url: url});
+    if (!res?.result) {
       await serverApi.toaster.toast({
         title: "Shotty",
         body: "Failed to symlink screenshot",
